@@ -12,6 +12,7 @@ const RANK = { absent: 0, present: 1, correct: 2 };
 const VALID_WORD_SET = new Set(VALID_WORDS);
 
 let answer = null;
+let wordleNumber = null;
 let row = 0;
 let col = 0;
 let gameOver = false;
@@ -32,10 +33,15 @@ const $playersList = $('#playersList');
 const $loadingScreen = $('#loadingScreen');
 
 const $rows = $('.board-row');
-const $message = $('#message');
+const $keyboard = $('.keyboard');
+const $keys = $('.key');
+const $toastLayer = $('#toastLayer');
+const $resultBar = $('#resultBar');
+const $resultText = $('#resultText');
+const $copyButton = $('#copyButton');
 
 // Bump this string on every JS edit, if it doesn't match on screen the bundle is stale
-$('#versionJs').text('JS v1.2');
+$('#versionJs').text('JS v1.3');
 
 function tileAt(r, c) {
   return $rows.eq(r).children().eq(c);
@@ -49,9 +55,38 @@ function ordinal(n) {
   return ['', '1st', '2nd', '3rd', '4th', '5th'][n];
 }
 
-function setMessage(text) {
-  $message.text(text);
+/* Toasts */
+
+const TOAST_MS = 1600;
+const RESULT_TOAST_MS = 2600;
+
+// Floated over the board, the top strip sits behind Discord's own overlay on some devices
+function showToast(text, duration = TOAST_MS) {
+  if (!text) return null;
+
+  const $toast = $('<div class="toast"></div>').text(text);
+  $toastLayer.append($toast);
+  requestAnimationFrame(() => $toast.addClass('is-visible'));
+
+  if (duration > 0) {
+    setTimeout(() => {
+      $toast.removeClass('is-visible');
+      setTimeout(() => $toast.remove(), 200);
+    }, duration);
+  }
+
+  return $toast;
 }
+
+let $status = null;
+
+// Loading and error lines, which stay up until something replaces them
+function setStatus(text) {
+  if ($status) $status.remove();
+  $status = showToast(text, 0);
+}
+
+/* Board */
 
 function shakeRow() {
   const $row = $rows.eq(row);
@@ -117,6 +152,12 @@ function upgradeKey(letter, state) {
   $key.removeClass('is-absent is-present is-correct').addClass(`is-${state}`);
 }
 
+// Greyed out and unclickable once today's game is over, there's nothing left to type
+function lockKeyboard() {
+  $keyboard.addClass('is-disabled');
+  $keys.prop('disabled', true);
+}
+
 const STAGGER = 150;
 const FLIP_DURATION = 500;
 const FLIP_HALF = FLIP_DURATION / 2;
@@ -125,7 +166,7 @@ function submitGuess() {
   if (gameOver || !answer) return;
   if (col < COLS) {
     shakeRow();
-    setMessage('Not enough letters');
+    showToast('Not enough letters');
     return;
   }
 
@@ -134,7 +175,7 @@ function submitGuess() {
 
   if (!VALID_WORD_SET.has(guess)) {
     shakeRow();
-    setMessage('Not in word list');
+    showToast('Not in word list');
     return;
   }
 
@@ -169,21 +210,15 @@ function submitGuess() {
     }, c * STAGGER);
   });
 
+  if (!isWin && !isLoss) return;
+
   const totalDelay = (COLS - 1) * STAGGER + FLIP_DURATION;
-
-  if (isWin) {
-    setTimeout(() => setMessage(WIN_MESSAGES[activeRow]), totalDelay);
-    reportGameFinished(activeRow + 1, true);
-    return;
-  }
-
-  if (isLoss) {
-    setTimeout(() => setMessage(`Out of guesses! The word was ${answer}.`), totalDelay);
-    reportGameFinished(ROWS, false);
-    return;
-  }
-
-  setMessage('');
+  lockKeyboard();
+  setTimeout(() => {
+    showToast(isWin ? WIN_MESSAGES[activeRow] : `The word was ${answer}`, RESULT_TOAST_MS);
+    showResult();
+  }, totalDelay);
+  reportGameFinished(isWin ? activeRow + 1 : ROWS, isWin);
 }
 
 function handleKey(key) {
@@ -196,7 +231,7 @@ function handleKey(key) {
   }
 }
 
-$('.key').on('click', function () {
+$keys.on('click', function () {
   handleKey($(this).data('key'));
 });
 
@@ -210,37 +245,128 @@ $(document).on('keydown', (event) => {
   }
 });
 
+/* Result bar */
+
+const SHARE_EMOJI = { correct: '🟩', present: '🟨', absent: '⬛' };
+
+function scoreLabel(solved, guessCount) {
+  return `${solved ? guessCount : 'X'}/${ROWS}`;
+}
+
+// Exactly what Wordle's own share button produces, dark-theme squares since that's the only theme here
+function buildShareText() {
+  const number = wordleNumber == null ? '' : ` ${wordleNumber.toLocaleString('en-US')}`;
+  const grid = myRows
+    .map((states) => states.map((state) => SHARE_EMOJI[state]).join(''))
+    .join('\n');
+
+  return `Wordle${number} ${scoreLabel(won, myRows.length)}\n\n${grid}`;
+}
+
+// The Activity iframe doesn't always get clipboard-write permission, execCommand still works there
+async function copyToClipboard(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Falls through to the textarea below
+  }
+
+  const $textarea = $('<textarea readonly></textarea>')
+    .val(text)
+    .css({ position: 'fixed', top: 0, opacity: 0, userSelect: 'text' }); // body sets user-select: none
+  $('body').append($textarea);
+
+  try {
+    $textarea[0].select();
+    $textarea[0].setSelectionRange(0, text.length);
+    return document.execCommand('copy');
+  } catch (err) {
+    console.error('Failed to copy result', err);
+    return false;
+  } finally {
+    $textarea.remove();
+  }
+}
+
+function showResult() {
+  const headline = won ? WIN_MESSAGES[myRows.length - 1] : 'Out of guesses';
+  $resultText.text(`${headline} · ${scoreLabel(won, myRows.length)}`);
+  $resultBar.prop('hidden', false);
+}
+
+$copyButton.on('click', () => {
+  void copyToClipboard(buildShareText()).then((ok) => {
+    showToast(ok ? 'Copied to clipboard' : "Couldn't copy, sorry");
+  });
+});
+
+/* Sidebars */
+
 const $botAvatarButton = $('#botAvatarButton');
 const $botSidebar = $('#botSidebar');
+const $playersButton = $('#playersButton');
+const $playersSidebar = $('#playersSidebar');
+const $drawerScrim = $('#drawerScrim');
 
-function closeBotSidebar() {
-  $botSidebar.prop('hidden', true);
-  $botAvatarButton.attr('aria-expanded', 'false');
+// CSS keeps the scrim hidden above the mobile breakpoint, where neither sidebar is a drawer
+function syncScrim() {
+  $drawerScrim.toggleClass('is-visible', $playersSidebar.hasClass('is-open') || !$botSidebar.prop('hidden'));
+}
+
+function setBotSidebar(open) {
+  $botSidebar.prop('hidden', !open);
+  $botAvatarButton.attr('aria-expanded', String(open));
+  syncScrim();
+}
+
+function setPlayersSidebar(open) {
+  $playersSidebar.toggleClass('is-open', open);
+  $playersButton.attr('aria-expanded', String(open));
+  syncScrim();
 }
 
 $botAvatarButton.on('click', () => {
-  const isOpen = !$botSidebar.prop('hidden');
-  $botSidebar.prop('hidden', isOpen);
-  $botAvatarButton.attr('aria-expanded', String(!isOpen));
+  const open = Boolean($botSidebar.prop('hidden'));
+  setBotSidebar(open);
+  if (open) setPlayersSidebar(false);
+});
+
+$playersButton.on('click', () => {
+  const open = !$playersSidebar.hasClass('is-open');
+  setPlayersSidebar(open);
+  if (open) setBotSidebar(false);
+});
+
+$drawerScrim.on('click', () => {
+  setBotSidebar(false);
+  setPlayersSidebar(false);
 });
 
 $(document).on('keydown', (event) => {
-  if (event.key === 'Escape') closeBotSidebar();
+  if (event.key !== 'Escape') return;
+  setBotSidebar(false);
+  setPlayersSidebar(false);
 });
 
-const otherPlayers = new Map(); // discordId -> { $player, $divider }
+/* Other players */
 
-function buildMiniBoard(rows, typingCol) {
-  const $board = $('<div class="player-board" aria-hidden="true"></div>');
+const otherPlayers = new Map(); // discordId -> { $player, $streak, $score, active }
+
+// Letters only arrive for boards the server is willing to reveal: finished games, once you're finished too
+function buildMiniBoard(rows, typingCol, guesses) {
+  const $board = $('<div class="player-board"></div>');
   const typingRow = rows.length; // the row they're currently typing into, if any
   for (let r = 0; r < ROWS; r++) {
     const row = rows[r] || [];
+    const letters = guesses?.[r] ?? '';
     const $row = $('<div class="mini-row"></div>');
     for (let c = 0; c < COLS; c++) {
       const $tile = $('<div class="mini-tile"></div>');
       const state = row[c];
       if (['correct', 'present', 'absent'].includes(state)) {
         $tile.addClass(`is-${state}`);
+        if (letters[c]) $tile.text(letters[c]);
       } else if (r === typingRow && c < typingCol) {
         $tile.addClass('is-typed'); // filled, but the color is still unknown to everyone else
       }
@@ -253,6 +379,7 @@ function buildMiniBoard(rows, typingCol) {
 
 function renderAvatar($avatar, discordId, name, avatarHash) {
   const letter = (name || '?').charAt(0).toUpperCase();
+  $avatar.attr('title', name || 'Unknown player');
   if (!avatarHash) {
     $avatar.empty().text(letter);
     return;
@@ -273,27 +400,29 @@ function reorderPlayersList() {
   entries.forEach((entry) => $playersList.append(entry.$player));
 }
 
-function upsertOtherPlayer(discordId, name, rows, typingCol, avatarHash, active, streak) {
-  let entry = otherPlayers.get(discordId);
+function upsertOtherPlayer(player) {
+  let entry = otherPlayers.get(player.discordId);
 
   if (!entry) { // Compute if empty
     const $player = $('<div class="player"></div>');
     const $topRow = $('<div class="player-info"></div>');
     const $avatar = $('<div class="player-avatar"></div>');
-    renderAvatar($avatar, discordId, name, avatarHash);
+    renderAvatar($avatar, player.discordId, player.displayName, player.avatarHash);
     const $streak = $('<span class="player-streak"></span>');
-    $topRow.append($avatar, $streak);
+    const $score = $('<span class="player-score"></span>');
+    $topRow.append($avatar, $streak, $score);
     $player.append($topRow);
 
     // Removed $divider from entry object
-    entry = { $player, $streak, active: false };
-    otherPlayers.set(discordId, entry);
+    entry = { $player, $streak, $score, active: false };
+    otherPlayers.set(player.discordId, entry);
   }
 
-  entry.$streak.text(typeof streak === 'number' ? `\u{1F525}${streak}` : '');
+  entry.$streak.text(typeof player.streak === 'number' ? `\u{1F525}${player.streak}` : '');
+  entry.$score.text(player.gameOver ? scoreLabel(player.won, player.rows.length) : '');
   entry.$player.find('.player-board').remove();
-  entry.$player.append(buildMiniBoard(rows, typingCol));
-  entry.active = Boolean(active);
+  entry.$player.append(buildMiniBoard(player.rows, player.typingCol, player.guesses));
+  entry.active = Boolean(player.active);
   entry.$player.toggleClass('is-active', entry.active);
   reorderPlayersList();
 }
@@ -305,6 +434,8 @@ function removeOtherPlayer(discordId) {
   otherPlayers.delete(discordId);
   reorderPlayersList();
 }
+
+/* Server sync */
 
 function sendBoardUpdate() {
   if (!gameSocket || gameSocket.readyState !== WebSocket.OPEN) {
@@ -343,10 +474,10 @@ function applySelfState(state) {
   gameOver = state.gameOver;
   won = state.won;
 
+  setStatus(null);
   if (gameOver) {
-    setMessage(won ? WIN_MESSAGES[state.guesses.length - 1] : `Out of guesses! The word was ${answer}.`);
-  } else {
-    setMessage('');
+    lockKeyboard();
+    showResult();
   }
 }
 
@@ -385,12 +516,9 @@ function connectGameSocket() {
     console.log('[gameSocket] received', envelope.type, envelope.payload);
 
     if (envelope.type === 'roster') {
-      envelope.payload.players.forEach((p) => {
-        upsertOtherPlayer(p.discordId, p.displayName, p.rows, p.typingCol, p.avatarHash, p.active, p.streak);
-      });
+      envelope.payload.players.forEach(upsertOtherPlayer);
     } else if (envelope.type === 'player_update') {
-      const p = envelope.payload;
-      upsertOtherPlayer(p.discordId, p.displayName, p.rows, p.typingCol, p.avatarHash, p.active, p.streak);
+      upsertOtherPlayer(envelope.payload);
     } else if (envelope.type === 'player_left') {
       removeOtherPlayer(envelope.payload.discordId);
     } else if (envelope.type === 'self_state') {
@@ -422,7 +550,7 @@ function loadStreaks() {
     })
     .catch((err) => {
       console.error('Failed to load streaks', err);
-      setMessage(`Error: ${err.message}`);
+      setStatus(`Error: ${err.message}`);
     });
 }
 
@@ -456,21 +584,22 @@ async function main() {
   discordSdk.commands.setActivity({ activity: { type: 0, details: 'Playing Wordle' } })
     .catch((err) => {
       console.error('Failed to set activity presence', err);
-      setMessage(`Error: ${err.message}`);
+      setStatus(`Error: ${err.message}`);
     });
 
   loadStreaks();
   connectGameSocket();
 
-  setMessage("Loading today's word...");
+  setStatus("Loading today's word...");
   const wordResponse = await fetch('/api/word');
-  const { word } = await wordResponse.json();
+  const { word, wordleNumber: number } = await wordResponse.json();
   answer = word.toUpperCase();
+  wordleNumber = typeof number === 'number' ? number : null;
 
   if (hasProgress(pendingSelfState)) {
     applySelfState(pendingSelfState);
   } else {
-    setMessage('');
+    setStatus(null);
   }
   pendingSelfState = null;
 
@@ -479,6 +608,6 @@ async function main() {
 
 main().catch((err) => {
   console.error('Failed to start game', err);
-  setMessage(`Error: ${err.message}`);
+  setStatus(`Error: ${err.message}`);
   $loadingScreen.prop('hidden', true);
 });

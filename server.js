@@ -68,6 +68,13 @@ app.post('/api/token', async (req, res) => {
   res.send({ access_token: data.access_token });
 });
 
+// Wordle No. 0 was June 19th 2021, only used to label a day NYT didn't answer for
+const WORDLE_EPOCH_MS = Date.UTC(2021, 5, 19);
+
+function wordleNumberFor(date) {
+  return Math.round((Date.parse(`${date}T00:00:00Z`) - WORDLE_EPOCH_MS) / 86400000);
+}
+
 // Today's official NYT Wordle solution, with a random fallback if NYT is unreachable
 app.get('/api/word', async (req, res) => {
   const date = new Date().toISOString().slice(0, 10);
@@ -79,11 +86,15 @@ app.get('/api/word', async (req, res) => {
     if (typeof data.days_since_launch === 'number') {
       void setWordleNumber(date, data.days_since_launch);
     }
-    res.send({ word: data.solution.toUpperCase() });
+    // Only NYT's own number gets persisted, a derived one would mislabel the result images
+    res.send({
+      word: data.solution.toUpperCase(),
+      wordleNumber: typeof data.days_since_launch === 'number' ? data.days_since_launch : wordleNumberFor(date),
+    });
   } catch (err) {
     console.error('Failed to fetch NYT Wordle word, falling back to random', err);
     const word = ANSWERS[Math.floor(Math.random() * ANSWERS.length)].toUpperCase();
-    res.send({ word });
+    res.send({ word, wordleNumber: wordleNumberFor(date) });
   }
 });
 

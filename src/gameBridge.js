@@ -5,7 +5,7 @@ const STATES = ['correct', 'present', 'absent'];
 const ROWS = 6;
 const COLS = 5;
 
-const rooms = new Map(); // instanceId -> Map<discordId, { ws, displayName, avatarHash, streak, rows, typingCol }>
+const rooms = new Map(); // instanceId -> Map<discordId, { ws, displayName, avatarHash, streak, rows, guesses, typingCol, gameOver }>
 
 // Guess colors only, never letters, this is what gets shown in everyone else's sidebar
 function sanitizeRows(rows) {
@@ -40,23 +40,35 @@ function sanitizeGuildId(guildId) {
 }
 
 function broadcast(instanceId, message, exceptWs) {
+  broadcastEach(instanceId, () => message, exceptWs);
+}
+
+// Per-recipient, since what a client may see of a board depends on whether it finished today
+function broadcastEach(instanceId, buildMessage, exceptWs) {
   const room = rooms.get(instanceId);
   if (!room) return;
-  const data = JSON.stringify(message);
   let sent = 0;
-  for (const player of room.values()) {
-    if (player.ws !== exceptWs && player.ws.readyState === player.ws.OPEN) {
-      player.ws.send(data);
-      sent++;
-    }
+  let type = null;
+  for (const viewer of room.values()) {
+    if (viewer.ws === exceptWs || viewer.ws.readyState !== viewer.ws.OPEN) continue;
+    const message = buildMessage(viewer);
+    type = message.type;
+    viewer.ws.send(JSON.stringify(message));
+    sent++;
   }
-  console.log(`[gameBridge] broadcast ${message.type} in room ${instanceId} -> ${sent} other client(s)`);
+  console.log(`[gameBridge] broadcast ${type} in room ${instanceId} -> ${sent} other client(s)`);
+}
+
+// Letters only go to a finished viewer, and only for boards that are finished themselves
+function revealedGuesses(viewer, target) {
+  return viewer.gameOver && target.gameOver ? target.guesses ?? [] : null;
 }
 
 // Everyone currently connected to this room, plus everyone who's played today but isn't connected right now
-function rosterPayload(instanceId, exceptDiscordId) {
+function rosterPayload(instanceId, viewerDiscordId) {
   const room = rooms.get(instanceId);
-  const seen = new Set([exceptDiscordId]);
+  const viewer = room?.get(viewerDiscordId) ?? { gameOver: false };
+  const seen = new Set([viewerDiscordId]);
   const players = [];
 
   if (room) {
@@ -69,8 +81,11 @@ function rosterPayload(instanceId, exceptDiscordId) {
         avatarHash: player.avatarHash,
         streak: player.streak,
         rows: player.rows,
+        guesses: revealedGuesses(viewer, player),
         typingCol: player.typingCol,
         active: true,
+        gameOver: Boolean(player.gameOver),
+        won: Boolean(player.won),
       });
     }
   }
@@ -84,8 +99,11 @@ function rosterPayload(instanceId, exceptDiscordId) {
       avatarHash: record.avatarHash,
       streak: record.streak,
       rows: record.rows ?? [],
+      guesses: revealedGuesses(viewer, record),
       typingCol: 0,
       active: false,
+      gameOver: Boolean(record.gameOver),
+      won: Boolean(record.won),
     });
   }
 
@@ -154,17 +172,28 @@ export function initGameBridge(resolveDiscordId, requestStreak, resolveGuildAvat
         const won = persisted?.won ?? false;
 
         if (!rooms.has(instanceId)) rooms.set(instanceId, new Map());
-        rooms.get(instanceId).set(discordId, { ws, displayName, avatarHash, guildId, guildAvatarHash, streak, rows, typingCol: 0, gameOver });
+        rooms.get(instanceId).set(discordId, { ws, displayName, avatarHash, guildId, guildAvatarHash, streak, rows, guesses, typingCol: 0, gameOver, won });
 
         console.log(`[gameBridge] ${discordId} (${displayName}) joined room ${instanceId}, now ${rooms.get(instanceId).size} player(s) in room, restored ${rows.length} row(s)`);
 
         // Only this client gets the actual letters, needed to rebuild its own board, never broadcast
         ws.send(JSON.stringify({ type: 'self_state', payload: { guesses, gameOver, won } }));
         ws.send(JSON.stringify({ type: 'roster', payload: { players: rosterPayload(instanceId, discordId) } }));
-        broadcast(instanceId, {
+        broadcastEach(instanceId, (viewer) => ({
           type: 'player_update',
-          payload: { discordId, displayName, avatarHash, streak, rows, typingCol: 0, active: true },
-        }, ws);
+          payload: {
+            discordId,
+            displayName,
+            avatarHash,
+            streak,
+            rows,
+            guesses: revealedGuesses(viewer, { gameOver, guesses }),
+            typingCol: 0,
+            active: true,
+            gameOver,
+            won,
+          },
+        }), ws);
         return;
       }
 
@@ -190,6 +219,8 @@ export function initGameBridge(resolveDiscordId, requestStreak, resolveGuildAvat
         console.log(`[gameBridge] board_update from ${discordId}: ${player.rows.length} completed row(s), typingCol=${player.typingCol}, gameOver=${gameOver}`);
 
         player.gameOver = gameOver; // locks out any further board_update for the rest of today
+        player.won = won;
+        player.guesses = guesses;
 
         if (player.rows.length > 0) {
           upsertPlayer(discordId, {
@@ -206,7 +237,12 @@ export function initGameBridge(resolveDiscordId, requestStreak, resolveGuildAvat
           if (gameOver) saveIfFinished(discordId);
         }
 
-        broadcast(instanceId, {
+        // Just finished, so every already-finished board is theirs to look at now
+        if (gameOver) {
+          ws.send(JSON.stringify({ type: 'roster', payload: { players: rosterPayload(instanceId, discordId) } }));
+        }
+
+        broadcastEach(instanceId, (viewer) => ({
           type: 'player_update',
           payload: {
             discordId,
@@ -214,10 +250,13 @@ export function initGameBridge(resolveDiscordId, requestStreak, resolveGuildAvat
             avatarHash: player.avatarHash,
             streak: player.streak,
             rows: player.rows,
+            guesses: revealedGuesses(viewer, player),
             typingCol: player.typingCol,
             active: true,
+            gameOver: player.gameOver,
+            won: player.won,
           },
-        }, ws);
+        }), ws);
       }
     });
 
@@ -236,7 +275,7 @@ export function initGameBridge(resolveDiscordId, requestStreak, resolveGuildAvat
       // Played at least one row today: keep them visible, just mark offline instead of removing
       const persisted = getPlayer(discordId);
       if (persisted && persisted.rows?.length > 0) {
-        broadcast(instanceId, {
+        broadcastEach(instanceId, (viewer) => ({
           type: 'player_update',
           payload: {
             discordId,
@@ -244,10 +283,13 @@ export function initGameBridge(resolveDiscordId, requestStreak, resolveGuildAvat
             avatarHash: persisted.avatarHash,
             streak: persisted.streak,
             rows: persisted.rows,
+            guesses: revealedGuesses(viewer, persisted),
             typingCol: 0,
             active: false,
+            gameOver: Boolean(persisted.gameOver),
+            won: Boolean(persisted.won),
           },
-        }, ws);
+        }), ws);
       } else {
         broadcast(instanceId, { type: 'player_left', payload: { discordId } }, ws);
       }
