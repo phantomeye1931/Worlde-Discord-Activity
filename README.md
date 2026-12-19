@@ -38,11 +38,15 @@ The day rolls over at midnight UTC. `/api/word` says which day its word is for, 
 Puppeteer renders the shareable result images by screenshotting a page built from `public/game.css`, which is why they look like the game instead of like a separate chart. `API.md` documents the image endpoints and `/api/results`.
 
 # Version strings
-The bot sidebar in-game shows `HTML v1.5 / CSS v1.7 / JS v1.5`. Each one is bumped by hand in its own file, and they're there to catch a stale cache. If the numbers on screen don't match the numbers in the source, Discord is serving an old build.
+The bot sidebar in-game shows `HTML v1.6 / CSS v1.8 / JS v1.5`. Each one is bumped by hand in its own file, and they're there to catch a stale cache. If the numbers on screen don't match the numbers in the source, Discord is serving an old build.
 
-The stylesheet and script are linked as `game.css?v=1.7` and `dist/game.js?v=1.5`, so bump those queries alongside the matching version string or Discord keeps serving the old file.
+The stylesheet and script are linked as `game.css?v=1.8` and `dist/game.js?v=1.5`, so bump those queries alongside the matching version string or Discord keeps serving the old file.
 
 # Changelog
+
+## Release 1.1.5 - December 20th 2026
+### Changes
+- The loading spinner is round again
 
 ## Release 1.1.4 - December 20th 2026
 ### Fixes

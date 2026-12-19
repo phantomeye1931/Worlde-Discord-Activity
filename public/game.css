@@ -17,7 +17,7 @@
 
 * {
   box-sizing: border-box;
-  border-radius: 0; /* Square everywhere, some browsers round buttons by themselves */
+  border-radius: 0; /* Square everywhere but the spinner, some browsers round buttons by themselves */
 }
 
 /* Loading screen */
@@ -41,6 +41,7 @@
   height: 40px;
   border: 4px solid var(--color-border);
   border-top-color: var(--color-border-active);
+  border-radius: 50%;
   animation: 0.8s spin linear infinite;
 }
 
@@ -636,4 +637,4 @@ html, body {
 }
 
 /* Bump this string on every CSS edit, together with the ?v= on game.css in game.html. If it doesn't match on screen the stylesheet is stale */
-.version-css::after { content: "CSS v1.7"; }
+.version-css::after { content: "CSS v1.8"; }
