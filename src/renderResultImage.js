@@ -28,13 +28,38 @@ const RESULT_CSS = `
 
 let browserPromise = null;
 
+// Closed after this long without a render, so an idle Chromium isn't parked in RAM/swap all day; relaunching costs ~1s
+const BROWSER_IDLE_MS = 3 * 60 * 1000;
+let idleTimer = null;
+
+// The profile lives in RAM-backed /tmp, so stop Chromium filling it with component downloads (TTS engine, CRLs, ...) it never uses
+const CHROMIUM_ARGS = [
+  '--no-sandbox',
+  '--disable-setuid-sandbox',
+  '--disable-component-update',
+  '--disable-features=OnDeviceModel,OptimizationGuideModelDownloading,OptimizationHintsFetching',
+];
+
 async function getBrowser() {
   if (browserPromise) {
-    const browser = await browserPromise;
-    if (browser.connected) return browser;
+    const browser = await browserPromise.catch(() => null);
+    if (browser?.connected) return browser;
   }
-  browserPromise = puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
+  // No Puppeteer signal handlers: its SIGTERM one keeps Node alive, so every systemctl stop hung 90s until SIGKILL.
+  // systemd kills the whole cgroup (Chromium included) on stop anyway
+  browserPromise = puppeteer.launch({ headless: true, args: CHROMIUM_ARGS, handleSIGTERM: false, handleSIGHUP: false, handleSIGINT: false });
   return browserPromise;
+}
+
+// Only ever called between queued renders, so there's never a page open when the browser goes away
+function scheduleBrowserClose() {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(async () => {
+    const pending = browserPromise;
+    browserPromise = null;
+    const browser = await pending?.catch(() => null);
+    await browser?.close().catch(() => {});
+  }, BROWSER_IDLE_MS);
 }
 
 function escapeHtml(str) {
@@ -148,7 +173,27 @@ async function applyGridColumns(page, n) {
   }, columns * cardWidth + (columns - 1) * gap + 1);
 }
 
-async function screenshotCards(wordleNumber, players, guildId) {
+// One render at a time: parallel pages fight over the single CPU and stall each other into navigation timeouts
+let renderQueue = Promise.resolve();
+function enqueueRender(job) {
+  const guarded = async () => {
+    clearTimeout(idleTimer);
+    try {
+      return await job();
+    } finally {
+      scheduleBrowserClose();
+    }
+  };
+  const run = renderQueue.then(guarded, guarded);
+  renderQueue = run.catch(() => {});
+  return run;
+}
+
+function screenshotCards(wordleNumber, players, guildId) {
+  return enqueueRender(() => screenshotCardsNow(wordleNumber, players, guildId));
+}
+
+async function screenshotCardsNow(wordleNumber, players, guildId) {
   const compact = players.length > SPOTLIGHT_MAX_PLAYERS;
   const html = buildHtml({ wordleNumber, players, compact, guildId });
 

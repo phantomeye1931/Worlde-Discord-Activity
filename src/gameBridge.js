@@ -111,7 +111,7 @@ function rosterPayload(instanceId, viewerDiscordId) {
 }
 
 // noServer, dispatched manually in server.js alongside the bot bridge's wss, see botBridge.js for why
-export function initGameBridge(resolveDiscordId, requestStreak, resolveGuildAvatar) {
+export function initGameBridge(resolveDiscordId, requestStreak, resolveGuildAvatar, onPlayerMoved) {
   const wss = new WebSocketServer({ noServer: true });
 
   wss.on('connection', (ws) => {
@@ -210,6 +210,7 @@ export function initGameBridge(resolveDiscordId, requestStreak, resolveGuildAvat
           return;
         }
 
+        const previousRowCount = player.rows.length;
         player.rows = sanitizeRows(envelope.payload?.rows);
         player.typingCol = sanitizeTypingCol(envelope.payload?.typingCol);
         const gameOver = Boolean(envelope.payload?.gameOver);
@@ -235,6 +236,8 @@ export function initGameBridge(resolveDiscordId, requestStreak, resolveGuildAvat
             won,
           });
           if (gameOver) saveIfFinished(discordId);
+          // A newly completed row, not just typing - the final row is covered by game_finished instead
+          else if (player.rows.length > previousRowCount) onPlayerMoved?.(discordId, player.rows.length);
         }
 
         // Just finished, so every already-finished board is theirs to look at now

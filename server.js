@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import { ANSWERS } from './src/words.js';
-import { initBotBridge, reportGameFinished, requestStreak } from './src/botBridge.js';
+import { initBotBridge, reportGameFinished, reportPlayerMoved, requestStreak } from './src/botBridge.js';
 import { initGameBridge } from './src/gameBridge.js';
 import { getAllPlayersForDate, getWordleNumber, loadToday, setWordleNumber } from './src/playerStore.js';
 import { renderResultsImage, renderPlayerImage } from './src/renderResultImage.js';
@@ -208,7 +208,7 @@ const httpServer = app.listen(port, () => console.log(`Listening on http://local
 
 // Both wss instances are noServer: true, dispatch by path ourselves so they can share this one httpServer
 const botWss = initBotBridge();
-const gameWss = initGameBridge(resolveDiscordId, requestStreak, resolveGuildAvatar);
+const gameWss = initGameBridge(resolveDiscordId, requestStreak, resolveGuildAvatar, reportPlayerMoved);
 
 httpServer.on('upgrade', (req, socket, head) => {
   const { pathname } = new URL(req.url, `http://${req.headers.host}`);

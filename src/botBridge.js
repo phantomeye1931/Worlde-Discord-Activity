@@ -130,3 +130,8 @@ export function reportGameFinished(discordId, guesses, finished, rows) {
   queue.push({ id: randomUUID(), type: 'game_finished', payload: { discordId, guesses, finished, rows } });
   void drainQueue();
 }
+
+// Fire-and-forget, no ack/retry: a missed move is fine, the next one (or game_finished) carries the latest board
+export function reportPlayerMoved(discordId, guesses) {
+  send({ id: randomUUID(), type: 'player_moved', payload: { discordId, guesses } });
+}

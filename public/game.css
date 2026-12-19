@@ -636,5 +636,5 @@ html, body {
   }
 }
 
-/* Bump this string on every CSS edit, if it doesn't match on screen the stylesheet is stale */
+/* Bump this string on every CSS edit, together with the ?v= on game.css in game.html. If it doesn't match on screen the stylesheet is stale */
 .version-css::after { content: "CSS v1.5"; }
