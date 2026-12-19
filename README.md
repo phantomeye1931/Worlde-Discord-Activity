@@ -36,11 +36,15 @@ Today's games live in memory and get written to `data/YYYY-MM-DD.json` whenever 
 Puppeteer renders the shareable result images by screenshotting a page built from `public/game.css`, which is why they look like the game instead of like a separate chart. `API.md` documents the image endpoints and `/api/results`.
 
 # Version strings
-The bot sidebar in-game shows `HTML v1.1 / CSS v1.5 / JS v1.3`. Each one is bumped by hand in its own file, and they're there to catch a stale cache. If the numbers on screen don't match the numbers in the source, Discord is serving an old build.
+The bot sidebar in-game shows `HTML v1.2 / CSS v1.5 / JS v1.3`. Each one is bumped by hand in its own file, and they're there to catch a stale cache. If the numbers on screen don't match the numbers in the source, Discord is serving an old build.
 
-The stylesheet is linked as `game.css?v=1.5`, so bump that query alongside the CSS version string or Discord keeps serving the old one.
+The stylesheet and script are linked as `game.css?v=1.5` and `dist/game.js?v=1.3`, so bump those queries alongside the matching version string or Discord keeps serving the old file.
 
 # Changelog
+
+## Release 1.1.1 - December 19th 2026
+### Fixes
+- Reopening a finished game could show no result and leave the keyboard usable, because Discord paired the new page with the old cached script. The script now has a `?v=` cache-bust, like the stylesheet
 
 ## Release 1.1.0 - December 19th 2026
 ### Changes

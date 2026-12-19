@@ -162,13 +162,14 @@
       </div>
 
       <div class="version-info">
-        <span>HTML v1.1</span>
+        <span>HTML v1.2</span>
         <span class="version-css"></span>
         <span id="versionJs"></span>
       </div>
     </aside>
   </div>
 
-  <script type="module" src="dist/game.js"></script>
+  <!-- Bump ?v= with the JS version string in src/game.js, Discord keeps serving the old bundle otherwise -->
+  <script type="module" src="dist/game.js?v=1.3"></script>
 </body>
 </html>
