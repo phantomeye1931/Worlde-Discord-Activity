@@ -308,7 +308,7 @@ export function initGameBridge(resolveDiscordId, requestStreak, resolveGuildAvat
       rollOverRooms();
 
       const room = rooms.get(instanceId);
-      if (!room) return;
+      if (room?.get(discordId)?.ws !== ws) return; // They already reconnected, this is just the old connection going away
       room.delete(discordId);
       if (room.size === 0) rooms.delete(instanceId);
       console.log(`[gameBridge] ${discordId} left room ${instanceId}`);

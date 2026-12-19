@@ -38,11 +38,18 @@ The day rolls over at midnight UTC. `/api/word` says which day its word is for, 
 Puppeteer renders the shareable result images by screenshotting a page built from `public/game.css`, which is why they look like the game instead of like a separate chart. `API.md` documents the image endpoints and `/api/results`.
 
 # Version strings
-The bot sidebar in-game shows `HTML v1.4 / CSS v1.7 / JS v1.4`. Each one is bumped by hand in its own file, and they're there to catch a stale cache. If the numbers on screen don't match the numbers in the source, Discord is serving an old build.
+The bot sidebar in-game shows `HTML v1.5 / CSS v1.7 / JS v1.5`. Each one is bumped by hand in its own file, and they're there to catch a stale cache. If the numbers on screen don't match the numbers in the source, Discord is serving an old build.
 
-The stylesheet and script are linked as `game.css?v=1.7` and `dist/game.js?v=1.4`, so bump those queries alongside the matching version string or Discord keeps serving the old file.
+The stylesheet and script are linked as `game.css?v=1.7` and `dist/game.js?v=1.5`, so bump those queries alongside the matching version string or Discord keeps serving the old file.
 
 # Changelog
+
+## Release 1.1.4 - December 20th 2026
+### Fixes
+- A dropped connection no longer messes up a half-typed word. Discord drops idle connections after about two minutes, after which the next letter landed in the first box
+- Guesses made while the connection is down are kept and sent once it's back, also after a server restart
+- A finished game is reported again if that failed the first time, and never counts twice
+- An old connection closing late no longer disconnects the player's new one
 
 ## Release 1.1.3 - December 20th 2026
 ### Changes

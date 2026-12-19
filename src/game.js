@@ -44,7 +44,7 @@ const $resultText = $('#resultText');
 const $copyButton = $('#copyButton');
 
 // Bump this string on every JS edit, if it doesn't match on screen the bundle is stale
-$('#versionJs').text('JS v1.4');
+$('#versionJs').text('JS v1.5');
 
 function tileAt(r, c) {
   return $rows.eq(r).children().eq(c);
@@ -459,12 +459,12 @@ function sendBoardUpdate() {
   }));
 }
 
-function hasProgress(state) {
-  return !!state && Array.isArray(state.guesses) && state.guesses.length > 0;
-}
-
 // Replays guesses the server remembers from before a rejoin, straight to final state, no animation
 function applySelfState(state) {
+  $rows.children().text('').removeClass('is-filled is-correct is-present is-absent').attr('aria-label', 'empty');
+  myRows.length = 0;
+  myGuesses.length = 0;
+
   state.guesses.forEach((guess, r) => {
     const states = evaluateGuess(guess);
     myRows[r] = states;
@@ -524,7 +524,13 @@ async function syncDay() {
   // Only onto the word it belongs to, around midnight the two can be a day apart
   const state = pendingSelfState;
   pendingSelfState = null;
-  if (hasProgress(state) && state.date === puzzleDate) applySelfState(state);
+  if (!state || state.date !== puzzleDate) return;
+
+  if (state.guesses.length > myGuesses.length || (state.gameOver && !gameOver)) {
+    applySelfState(state);
+  } else if (myGuesses.length > state.guesses.length || col > 0) {
+    sendBoardUpdate(); // Only the connection was gone, so this page knows more than the server: keep the board and catch it up
+  }
 }
 
 function connectGameSocket() {
@@ -591,7 +597,10 @@ function reportGameFinished(guesses, finished) {
       tooLate = true; // Finished right at midnight, before hearing about the new day
       if (!$resultBar.prop('hidden')) showResult();
     })
-    .catch((err) => console.error('Failed to report finished game', err));
+    .catch((err) => {
+      console.error('Failed to report finished game, retrying in 3s', err);
+      setTimeout(() => reportGameFinished(guesses, finished), 3000); // The server only counts it once
+    });
 }
 
 function loadStreaks() {

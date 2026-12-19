@@ -3,7 +3,7 @@ import express from 'express';
 import { ANSWERS } from './src/words.js';
 import { initBotBridge, reportGameFinished, reportPlayerMoved, requestStreak } from './src/botBridge.js';
 import { initGameBridge } from './src/gameBridge.js';
-import { getAllPlayersForDate, getWordleNumber, loadToday, setWordleNumber, todayKey } from './src/playerStore.js';
+import { getAllPlayersForDate, getPlayer, getWordleNumber, loadToday, setWordleNumber, todayKey } from './src/playerStore.js';
 import { renderResultsImage, renderPlayerImage } from './src/renderResultImage.js';
 
 const app = express();
@@ -108,15 +108,29 @@ app.get('/api/streak', async (req, res) => {
   res.send(streak ?? { playerStreak: null, serverStreak: null });
 });
 
+const reportedOn = new Map(); // discordId -> day of their last reported game, the bot would add a repeat to the streak again
+
+// The final board can still be on its way if the player's socket is reconnecting, and the bot draws its image from it
+async function reportOnceBoardIsIn(discordId, guesses, finished, rows) {
+  for (let i = 0; i < 10 && !getPlayer(discordId)?.gameOver; i++) await new Promise((r) => setTimeout(r, 1000));
+  reportGameFinished(discordId, guesses, finished, rows);
+}
+
 // Reports a finished game to the bot; fire-and-forget, the browser doesn't wait on bot delivery
 app.post('/api/game-finished', async (req, res) => {
   const discordId = await resolveDiscordId(bearerToken(req) ?? '');
   if (!discordId) return res.status(401).send({ error: 'Invalid or missing access token' });
 
   const { date, guesses, finished, rows } = req.body;
+  const day = typeof date === 'string' ? date : todayKey();
+  if (reportedOn.get(discordId) === day) return res.send({ ok: true, counted: true }); // A retry, the first one did arrive
+
   // Finished after midnight UTC, the bot would count it as today's game
-  const counted = typeof date !== 'string' || date === todayKey();
-  if (counted) reportGameFinished(discordId, guesses, finished, rows);
+  const counted = day === todayKey();
+  if (counted) {
+    reportedOn.set(discordId, day);
+    void reportOnceBoardIsIn(discordId, guesses, finished, rows);
+  }
   res.send({ ok: true, counted });
 });
 
