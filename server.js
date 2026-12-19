@@ -3,7 +3,7 @@ import express from 'express';
 import { ANSWERS } from './src/words.js';
 import { initBotBridge, reportGameFinished, reportPlayerMoved, requestStreak } from './src/botBridge.js';
 import { initGameBridge } from './src/gameBridge.js';
-import { getAllPlayersForDate, getWordleNumber, loadToday, setWordleNumber } from './src/playerStore.js';
+import { getAllPlayersForDate, getWordleNumber, loadToday, setWordleNumber, todayKey } from './src/playerStore.js';
 import { renderResultsImage, renderPlayerImage } from './src/renderResultImage.js';
 
 const app = express();
@@ -77,7 +77,7 @@ function wordleNumberFor(date) {
 
 // Today's official NYT Wordle solution, with a random fallback if NYT is unreachable
 app.get('/api/word', async (req, res) => {
-  const date = new Date().toISOString().slice(0, 10);
+  const date = todayKey(); // The client sends this back with its board, so a game can't end up under another day
 
   try {
     const response = await fetch(`https://www.nytimes.com/svc/wordle/v2/${date}.json`);
@@ -88,13 +88,14 @@ app.get('/api/word', async (req, res) => {
     }
     // Only NYT's own number gets persisted, a derived one would mislabel the result images
     res.send({
+      date,
       word: data.solution.toUpperCase(),
       wordleNumber: typeof data.days_since_launch === 'number' ? data.days_since_launch : wordleNumberFor(date),
     });
   } catch (err) {
     console.error('Failed to fetch NYT Wordle word, falling back to random', err);
     const word = ANSWERS[Math.floor(Math.random() * ANSWERS.length)].toUpperCase();
-    res.send({ word, wordleNumber: wordleNumberFor(date) });
+    res.send({ date, word, wordleNumber: wordleNumberFor(date) });
   }
 });
 
@@ -112,9 +113,11 @@ app.post('/api/game-finished', async (req, res) => {
   const discordId = await resolveDiscordId(bearerToken(req) ?? '');
   if (!discordId) return res.status(401).send({ error: 'Invalid or missing access token' });
 
-  const { guesses, finished, rows } = req.body;
-  reportGameFinished(discordId, guesses, finished, rows);
-  res.send({ ok: true });
+  const { date, guesses, finished, rows } = req.body;
+  // Finished after midnight UTC, the bot would count it as today's game
+  const counted = typeof date !== 'string' || date === todayKey();
+  if (counted) reportGameFinished(discordId, guesses, finished, rows);
+  res.send({ ok: true, counted });
 });
 
 // Image endpoints accept the bot bridge token, or WORDLE_IMAGE_TOKEN: an image-only token for e.g. a beta bot,

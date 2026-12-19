@@ -13,6 +13,9 @@ const VALID_WORD_SET = new Set(VALID_WORDS);
 
 let answer = null;
 let wordleNumber = null;
+let puzzleDate = null; // the UTC day that word is for
+let serverDate = null; // the server's current day, ahead of puzzleDate once midnight UTC goes by
+let tooLate = false; // midnight went by mid-game, so this one doesn't count
 let row = 0;
 let col = 0;
 let gameOver = false;
@@ -41,7 +44,7 @@ const $resultText = $('#resultText');
 const $copyButton = $('#copyButton');
 
 // Bump this string on every JS edit, if it doesn't match on screen the bundle is stale
-$('#versionJs').text('JS v1.3');
+$('#versionJs').text('JS v1.4');
 
 function tileAt(r, c) {
   return $rows.eq(r).children().eq(c);
@@ -59,6 +62,7 @@ function ordinal(n) {
 
 const TOAST_MS = 1600;
 const RESULT_TOAST_MS = 2600;
+const NOTICE_TOAST_MS = 6000;
 
 // Floated over the board, the top strip sits behind Discord's own overlay on some devices
 function showToast(text, duration = TOAST_MS) {
@@ -152,7 +156,7 @@ function upgradeKey(letter, state) {
   $key.removeClass('is-absent is-present is-correct').addClass(`is-${state}`);
 }
 
-// Greyed out and unclickable once today's game is over, there's nothing left to type
+// Slightly faded and unclickable once today's game is over, there's nothing left to type
 function lockKeyboard() {
   $keyboard.addClass('is-disabled');
   $keys.prop('disabled', true);
@@ -290,7 +294,11 @@ async function copyToClipboard(text) {
 }
 
 function showResult() {
-  const headline = won ? WIN_MESSAGES[myRows.length - 1] : 'Out of guesses';
+  let headline = won ? WIN_MESSAGES[myRows.length - 1] : 'Out of guesses';
+  if (tooLate) {
+    headline = 'Too late';
+    showToast('Too late to count, reopen for the new Wordle', NOTICE_TOAST_MS);
+  }
   $resultText.text(`${headline} · ${scoreLabel(won, myRows.length)}`);
   $resultBar.prop('hidden', false);
 }
@@ -384,7 +392,7 @@ function renderAvatar($avatar, discordId, name, avatarHash) {
     $avatar.empty().text(letter);
     return;
   }
-  // Low-res is plenty for a 40px circle, no point pulling full-size avatars
+  // Low-res is plenty at 40px, no point pulling full-size avatars
   const $img = $('<img alt="" />').attr('src', `https://cdn.discordapp.com/avatars/${discordId}/${avatarHash}.png?size=64`);
   $img.on('error', () => $avatar.empty().text(letter));
   $avatar.empty().append($img);
@@ -438,6 +446,8 @@ function removeOtherPlayer(discordId) {
 /* Server sync */
 
 function sendBoardUpdate() {
+  if (tooLate) return; // Yesterday's board is of no use to anyone else
+
   if (!gameSocket || gameSocket.readyState !== WebSocket.OPEN) {
     console.log('[gameSocket] skipped board_update, socket not open (readyState:', gameSocket?.readyState, ')');
     return;
@@ -445,7 +455,7 @@ function sendBoardUpdate() {
   console.log('[gameSocket] sending board_update', { rows: myRows.length, typingCol: col, gameOver, won });
   gameSocket.send(JSON.stringify({
     type: 'board_update',
-    payload: { rows: myRows, typingCol: col, guesses: myGuesses, gameOver, won },
+    payload: { date: puzzleDate, rows: myRows, typingCol: col, guesses: myGuesses, gameOver, won },
   }));
 }
 
@@ -481,12 +491,40 @@ function applySelfState(state) {
   }
 }
 
-function handleSelfState(state) {
-  if (!answer) {
-    pendingSelfState = state;
-    return;
+async function loadPuzzle() {
+  setStatus("Loading today's word...");
+  const response = await fetch('/api/word');
+  const { date, word, wordleNumber: number } = await response.json();
+  puzzleDate = date;
+  wordleNumber = typeof number === 'number' ? number : null;
+  answer = word.toUpperCase();
+  setStatus(null);
+}
+
+// Runs once the first word is in, and whenever the server mentions its day: on every (re)connect and at midnight UTC.
+// After midnight a board without guesses moves on to the new word. A game that's already going can be finished, but doesn't count
+async function syncDay() {
+  if (!answer) return; // Still loading a word, its self_state gets picked up after that
+
+  if (serverDate > puzzleDate && !gameOver) {
+    if (myRows.length === 0) {
+      const oldAnswer = answer;
+      answer = null; // No guessing against the old word in the meantime
+      await loadPuzzle().catch((err) => {
+        console.error("Failed to load the new day's word", err);
+        answer = oldAnswer;
+        setStatus(null);
+      });
+    } else if (!tooLate) {
+      tooLate = true;
+      showToast("A new Wordle is out, this one won't count anymore", NOTICE_TOAST_MS);
+    }
   }
-  if (hasProgress(state)) applySelfState(state);
+
+  // Only onto the word it belongs to, around midnight the two can be a day apart
+  const state = pendingSelfState;
+  pendingSelfState = null;
+  if (hasProgress(state) && state.date === puzzleDate) applySelfState(state);
 }
 
 function connectGameSocket() {
@@ -516,13 +554,21 @@ function connectGameSocket() {
     console.log('[gameSocket] received', envelope.type, envelope.payload);
 
     if (envelope.type === 'roster') {
+      // Always the complete list, so anyone who isn't on it is gone, like yesterday's players after midnight
+      const ids = new Set(envelope.payload.players.map((player) => player.discordId));
+      [...otherPlayers.keys()].filter((id) => !ids.has(id)).forEach(removeOtherPlayer);
       envelope.payload.players.forEach(upsertOtherPlayer);
     } else if (envelope.type === 'player_update') {
       upsertOtherPlayer(envelope.payload);
     } else if (envelope.type === 'player_left') {
       removeOtherPlayer(envelope.payload.discordId);
     } else if (envelope.type === 'self_state') {
-      handleSelfState(envelope.payload);
+      pendingSelfState = envelope.payload;
+      serverDate = envelope.payload.date;
+      void syncDay();
+    } else if (envelope.type === 'new_day') {
+      serverDate = envelope.payload.date;
+      void syncDay();
     }
   });
 
@@ -537,8 +583,15 @@ function reportGameFinished(guesses, finished) {
   fetch('/api/game-finished', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
-    body: JSON.stringify({ guesses, finished, rows: myRows }),
-  }).catch((err) => console.error('Failed to report finished game', err));
+    body: JSON.stringify({ date: puzzleDate, guesses, finished, rows: myRows }),
+  })
+    .then((res) => res.json())
+    .then(({ counted }) => {
+      if (counted !== false || tooLate) return;
+      tooLate = true; // Finished right at midnight, before hearing about the new day
+      if (!$resultBar.prop('hidden')) showResult();
+    })
+    .catch((err) => console.error('Failed to report finished game', err));
 }
 
 function loadStreaks() {
@@ -590,18 +643,8 @@ async function main() {
   loadStreaks();
   connectGameSocket();
 
-  setStatus("Loading today's word...");
-  const wordResponse = await fetch('/api/word');
-  const { word, wordleNumber: number } = await wordResponse.json();
-  answer = word.toUpperCase();
-  wordleNumber = typeof number === 'number' ? number : null;
-
-  if (hasProgress(pendingSelfState)) {
-    applySelfState(pendingSelfState);
-  } else {
-    setStatus(null);
-  }
-  pendingSelfState = null;
+  await loadPuzzle();
+  await syncDay();
 
   $loadingScreen.prop('hidden', true);
 }

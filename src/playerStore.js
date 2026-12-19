@@ -3,7 +3,8 @@ import path from 'path';
 
 const DATA_DIR = 'data';
 
-function todayKey() {
+// The Wordle day, which flips at midnight UTC
+export function todayKey() {
   return new Date().toISOString().slice(0, 10);
 }
 

@@ -31,16 +31,27 @@ What that update contains depends on who is receiving it. Colors and the count o
 
 `/ws/bot` is the bot bridge. GLaDOS connects with `WORDLE_WS_TOKEN` and gets `game_finished` and `player_moved` events pushed to it. It answers `get_streak` requests. Only one bot holds the bridge at a time, the latest to authenticate wins, which is why a beta bot should get `WORDLE_IMAGE_TOKEN` instead.
 
-Today's games live in memory and get written to `data/YYYY-MM-DD.json` whenever someone finishes, so a restart mid-day picks up where it left off. The day rolls over at midnight UTC.
+Today's games live in memory and get written to `data/YYYY-MM-DD.json` whenever someone finishes, so a restart mid-day picks up where it left off.
+
+The day rolls over at midnight UTC. `/api/word` says which day its word is for, and the client sends that date along with its board, so a game only ever counts for its own day. At midnight the server clears the boards of everyone who's still connected and sends them a `new_day`. Clients without any guesses switch to the new word by themselves. A game that's already going can be finished, but isn't saved or reported to the bot, and the new Wordle is there after reopening.
 
 Puppeteer renders the shareable result images by screenshotting a page built from `public/game.css`, which is why they look like the game instead of like a separate chart. `API.md` documents the image endpoints and `/api/results`.
 
 # Version strings
-The bot sidebar in-game shows `HTML v1.3 / CSS v1.6 / JS v1.3`. Each one is bumped by hand in its own file, and they're there to catch a stale cache. If the numbers on screen don't match the numbers in the source, Discord is serving an old build.
+The bot sidebar in-game shows `HTML v1.4 / CSS v1.7 / JS v1.4`. Each one is bumped by hand in its own file, and they're there to catch a stale cache. If the numbers on screen don't match the numbers in the source, Discord is serving an old build.
 
-The stylesheet and script are linked as `game.css?v=1.6` and `dist/game.js?v=1.3`, so bump those queries alongside the matching version string or Discord keeps serving the old file.
+The stylesheet and script are linked as `game.css?v=1.7` and `dist/game.js?v=1.4`, so bump those queries alongside the matching version string or Discord keeps serving the old file.
 
 # Changelog
+
+## Release 1.1.3 - December 20th 2026
+### Changes
+- No more rounded corners: the result bar, buttons, keys, messages, avatars and player cards are all square. The result images use the same stylesheet, so they are too
+- The keyboard keeps its colors once you've finished and is only slightly transparent
+### Fixes
+- A game that ran past midnight UTC was saved as the new day's game, so its player couldn't play that day's Wordle. It can still be finished, but doesn't count for stats or streaks, and the game says so
+- Opening the game before midnight and starting after it gives you the new word instead of yesterday's
+- Yesterday's boards no longer stay in the players list after midnight, and having finished yesterday no longer reveals today's word there
 
 ## Release 1.1.2 - December 20th 2026
 ### Fixes

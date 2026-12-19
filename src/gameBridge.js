@@ -1,11 +1,12 @@
 import { WebSocketServer } from 'ws';
-import { getPlayer, upsertPlayer, saveIfFinished, getAllPlayers } from './playerStore.js';
+import { getPlayer, upsertPlayer, saveIfFinished, getAllPlayers, todayKey } from './playerStore.js';
 
 const STATES = ['correct', 'present', 'absent'];
 const ROWS = 6;
 const COLS = 5;
 
 const rooms = new Map(); // instanceId -> Map<discordId, { ws, displayName, avatarHash, streak, rows, guesses, typingCol, gameOver }>
+let roomsDate = todayKey(); // the day those boards belong to
 
 // Guess colors only, never letters, this is what gets shown in everyone else's sidebar
 function sanitizeRows(rows) {
@@ -110,9 +111,32 @@ function rosterPayload(instanceId, viewerDiscordId) {
   return players;
 }
 
+// Players can stay connected past midnight UTC, but their boards are yesterday's from then on. Everyone starts over with an
+// empty one, or those would pass for today's and having finished yesterday would reveal today's word
+function rollOverRooms() {
+  const today = todayKey();
+  if (today === roomsDate) return;
+  console.log(`[gameBridge] new day, clearing the boards of connected players (${roomsDate} -> ${today})`);
+  roomsDate = today;
+
+  for (const [instanceId, room] of rooms) {
+    for (const player of room.values()) {
+      Object.assign(player, { rows: [], guesses: [], typingCol: 0, gameOver: false, won: false });
+    }
+    broadcast(instanceId, { type: 'new_day', payload: { date: today } });
+    for (const [discordId, { ws }] of room) {
+      if (ws.readyState !== ws.OPEN) continue;
+      ws.send(JSON.stringify({ type: 'roster', payload: { players: rosterPayload(instanceId, discordId) } }));
+    }
+  }
+}
+
 // noServer, dispatched manually in server.js alongside the bot bridge's wss, see botBridge.js for why
 export function initGameBridge(resolveDiscordId, requestStreak, resolveGuildAvatar, onPlayerMoved) {
   const wss = new WebSocketServer({ noServer: true });
+
+  // Every handler below checks this too, the timer is for telling clients about the new day right away
+  setInterval(rollOverRooms, 1000);
 
   wss.on('connection', (ws) => {
     let discordId = null;
@@ -164,6 +188,8 @@ export function initGameBridge(resolveDiscordId, requestStreak, resolveGuildAvat
         const streakData = await requestStreak(discordId);
         const streak = typeof streakData?.playerStreak === 'number' ? streakData.playerStreak : null;
 
+        rollOverRooms();
+
         // Rejoining mid-day: pick up exactly where this player left off, so their board isn't reset
         const persisted = getPlayer(discordId);
         const rows = persisted?.rows ?? [];
@@ -177,7 +203,7 @@ export function initGameBridge(resolveDiscordId, requestStreak, resolveGuildAvat
         console.log(`[gameBridge] ${discordId} (${displayName}) joined room ${instanceId}, now ${rooms.get(instanceId).size} player(s) in room, restored ${rows.length} row(s)`);
 
         // Only this client gets the actual letters, needed to rebuild its own board, never broadcast
-        ws.send(JSON.stringify({ type: 'self_state', payload: { guesses, gameOver, won } }));
+        ws.send(JSON.stringify({ type: 'self_state', payload: { date: roomsDate, guesses, gameOver, won } }));
         ws.send(JSON.stringify({ type: 'roster', payload: { players: rosterPayload(instanceId, discordId) } }));
         broadcastEach(instanceId, (viewer) => ({
           type: 'player_update',
@@ -198,9 +224,19 @@ export function initGameBridge(resolveDiscordId, requestStreak, resolveGuildAvat
       }
 
       if (envelope.type === 'board_update' && discordId) {
+        rollOverRooms();
+
         const player = rooms.get(instanceId)?.get(discordId);
         if (!player) {
           console.log(`[gameBridge] board_update from ${discordId} but no player record in room ${instanceId}`);
+          return;
+        }
+
+        // A game from before midnight UTC. It can still be finished, but it must not take the place of today's
+        const date = envelope.payload?.date;
+        if (typeof date === 'string' && date !== roomsDate) {
+          console.log(`[gameBridge] ignoring board_update from ${discordId}, that's the game of ${date}`);
+          ws.send(JSON.stringify({ type: 'new_day', payload: { date: roomsDate } }));
           return;
         }
 
@@ -269,6 +305,8 @@ export function initGameBridge(resolveDiscordId, requestStreak, resolveGuildAvat
         console.log('[gameBridge] connection closed before auth completed');
         return;
       }
+      rollOverRooms();
+
       const room = rooms.get(instanceId);
       if (!room) return;
       room.delete(discordId);
