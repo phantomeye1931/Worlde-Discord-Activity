@@ -36,11 +36,15 @@ Today's games live in memory and get written to `data/YYYY-MM-DD.json` whenever 
 Puppeteer renders the shareable result images by screenshotting a page built from `public/game.css`, which is why they look like the game instead of like a separate chart. `API.md` documents the image endpoints and `/api/results`.
 
 # Version strings
-The bot sidebar in-game shows `HTML v1.2 / CSS v1.5 / JS v1.3`. Each one is bumped by hand in its own file, and they're there to catch a stale cache. If the numbers on screen don't match the numbers in the source, Discord is serving an old build.
+The bot sidebar in-game shows `HTML v1.3 / CSS v1.6 / JS v1.3`. Each one is bumped by hand in its own file, and they're there to catch a stale cache. If the numbers on screen don't match the numbers in the source, Discord is serving an old build.
 
-The stylesheet and script are linked as `game.css?v=1.5` and `dist/game.js?v=1.3`, so bump those queries alongside the matching version string or Discord keeps serving the old file.
+The stylesheet and script are linked as `game.css?v=1.6` and `dist/game.js?v=1.3`, so bump those queries alongside the matching version string or Discord keeps serving the old file.
 
 # Changelog
+
+## Release 1.1.2 - December 20th 2026
+### Fixes
+- The round buttons in the top corners no longer cover the first row of the board on phones and in narrow windows. Where there's no room next to the board, it now starts below them
 
 ## Release 1.1.1 - December 19th 2026
 ### Fixes

@@ -273,6 +273,8 @@ body {
   min-width: 0;
 
   gap: 1rem;
+
+  container: board-area / inline-size;
 }
 
 /* Sized boxes that hand the board/keyboard a definite area to contain-fit into */
@@ -288,6 +290,12 @@ body {
 
 .board-stage { flex: 1 1 397px; }
 .keyboard-stage { flex: 1 1 190px; }
+
+/* The round buttons float in the top corners. Without room for one (44px plus a gap) on both sides of the 330px board
+   they'd cover its corner tiles, so there the board starts below them instead */
+@container board-area (width < 434px) {
+  .board-stage { margin-top: calc(44px + 0.5rem); }
+}
 
 /* Centered over the board: the top strip sits behind Discord's own overlay on some devices */
 .toast-layer {
@@ -637,4 +645,4 @@ html, body {
 }
 
 /* Bump this string on every CSS edit, together with the ?v= on game.css in game.html. If it doesn't match on screen the stylesheet is stale */
-.version-css::after { content: "CSS v1.5"; }
+.version-css::after { content: "CSS v1.6"; }
