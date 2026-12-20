@@ -44,6 +44,11 @@ The stylesheet and script are linked as `game.css?v=1.8` and `dist/game.js?v=1.5
 
 # Changelog
 
+## Release 1.3.0 - December 20th 2026
+### Changes
+- The stats image puts the total and 30 day averages side by side, shows the longest streak and has a flame next to the current one
+- Players without enough games for a server rank now see the minimum in its place
+
 ## Release 1.2.0 - December 20th 2026
 ### Changes
 - New `/api/stats-image` endpoint, which draws a player's stats and solve graph in the game's style for `/wordle stats`

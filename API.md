@@ -83,9 +83,11 @@ One player's all-time stats and solve graph. The bot keeps the stats, so it send
 | `games`           | No       | Total games, losses included                                  |
 | `participation`   | No       | Percentage, without the `%`                                   |
 | `streak`          | No       |                                                               |
+| `longestStreak`   | No       |                                                               |
 | `average`         | No       |                                                               |
-| `recentAverage`   | No       | Shown as "30 day average"                                     |
+| `recentAverage`   | No       | Shown as the "30 day" average                                 |
 | `rank`            | No       | Left out of the image when missing                            |
+| `rankMinGames`    | No       | Without a `rank` and below this many `games`, the image says this minimum instead |
 | `displayName`     | No       |                                                               |
 | `guildId`, `avatarHash`, `guildAvatarHash` | No | Same as `/api/player-image`                  |
 
