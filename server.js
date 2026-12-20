@@ -5,6 +5,7 @@ import { initBotBridge, reportGameFinished, reportPlayerMoved, requestStreak } f
 import { initGameBridge } from './src/gameBridge.js';
 import { getAllPlayersForDate, getPlayer, getWordleNumber, loadToday, setWordleNumber, todayKey } from './src/playerStore.js';
 import { renderResultsImage, renderPlayerImage } from './src/renderResultImage.js';
+import { renderStatsImage } from './src/renderStatsImage.js';
 
 const app = express();
 app.use(express.json());
@@ -213,6 +214,52 @@ app.get('/api/player-image', async (req, res) => {
     res.send(png);
   } catch (err) {
     console.error('Failed to render player image', err);
+    res.status(500).send({ error: 'Failed to render image' });
+  }
+});
+
+// A non-negative number from the query string, null when it's missing or anything else
+function queryNumber(value) {
+  return typeof value === 'string' && /^\d{1,9}(\.\d{1,4})?$/.test(value) ? Number(value) : null;
+}
+
+// Bot-only: renders a player's all-time stats. Those live with the bot, so it sends along every number
+app.get('/api/stats-image', async (req, res) => {
+  if (!isImageAuthorized(req)) {
+    return res.status(401).send({ error: 'Invalid or missing token' });
+  }
+
+  const text = (key) => (typeof req.query[key] === 'string' ? req.query[key] : null);
+  const discordId = text('discordId');
+  if (!discordId) return res.status(400).send({ error: 'Missing discordId' });
+
+  const solves = (text('solves') ?? '').split(',').map(queryNumber);
+  if (solves.length !== 6 || !solves.every(Number.isInteger)) {
+    return res.status(400).send({ error: 'solves must be 6 comma-separated counts' });
+  }
+
+  const decimals = (key, digits) => queryNumber(req.query[key])?.toFixed(digits) ?? null;
+
+  try {
+    const png = await renderStatsImage({
+      discordId,
+      solves,
+      guildId: text('guildId'),
+      displayName: text('displayName'),
+      avatarHash: text('avatarHash'),
+      guildAvatarHash: text('guildAvatarHash'),
+      games: queryNumber(req.query.games),
+      streak: queryNumber(req.query.streak),
+      lastScore: queryNumber(req.query.lastScore),
+      rank: queryNumber(req.query.rank),
+      participation: decimals('participation', 1),
+      average: decimals('average', 2),
+      recentAverage: decimals('recentAverage', 2),
+    });
+    res.set('Content-Type', 'image/png');
+    res.send(png);
+  } catch (err) {
+    console.error('Failed to render stats image', err);
     res.status(500).send({ error: 'Failed to render image' });
   }
 });

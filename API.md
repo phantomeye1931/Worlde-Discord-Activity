@@ -1,6 +1,6 @@
 # Results API
 
-Bot-only endpoints: two render a shareable PNG of guess boards, styled like `game.html` (always exactly 16:9, content centered), and one returns a day's raw results as JSON. All require:
+Bot-only endpoints: two render a shareable PNG of guess boards and one a player's stats, styled like `game.html` (always exactly 16:9), and one returns a day's raw results as JSON. All require:
 
 ```
 Authorization: Bearer <WORDLE_WS_TOKEN or WORDLE_IMAGE_TOKEN>
@@ -68,5 +68,31 @@ One player's board for today. Always renders — an all-empty board if they have
 **Responses**
 - `200` `image/png`
 - `400` missing `discordId`
+- `401` missing/invalid token
+- `500` render failure
+
+## `GET /api/stats-image`
+
+One player's all-time stats and solve graph. The bot keeps the stats, so it sends every number along; nothing is looked up or stored here.
+
+| Query             | Required | Notes                                                         |
+|-------------------|----------|---------------------------------------------------------------|
+| `discordId`       | Yes      |                                                               |
+| `solves`          | Yes      | Solve counts for 1 to 6 guesses, e.g. `1,1,21,42,34,13`       |
+| `lastScore`       | No       | 1-6, that row is drawn green. Anything else highlights nothing |
+| `games`           | No       | Total games, losses included                                  |
+| `participation`   | No       | Percentage, without the `%`                                   |
+| `streak`          | No       |                                                               |
+| `average`         | No       |                                                               |
+| `recentAverage`   | No       | Shown as "30 day average"                                     |
+| `rank`            | No       | Left out of the image when missing                            |
+| `displayName`     | No       |                                                               |
+| `guildId`, `avatarHash`, `guildAvatarHash` | No | Same as `/api/player-image`                  |
+
+Other missing numbers show as `-`.
+
+**Responses**
+- `200` `image/png`
+- `400` missing `discordId` or invalid `solves`
 - `401` missing/invalid token
 - `500` render failure

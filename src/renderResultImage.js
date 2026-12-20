@@ -5,7 +5,7 @@ import puppeteer from 'puppeteer';
 import { getAllPlayersForDate, getPlayer, getWordleNumber } from './playerStore.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const GAME_CSS_PATH = path.join(__dirname, '..', 'public', 'game.css');
+export const GAME_CSS_PATH = path.join(__dirname, '..', 'public', 'game.css');
 
 const ROWS = 6;
 const COLS = 5;
@@ -40,7 +40,7 @@ const CHROMIUM_ARGS = [
   '--disable-features=OnDeviceModel,OptimizationGuideModelDownloading,OptimizationHintsFetching',
 ];
 
-async function getBrowser() {
+export async function getBrowser() {
   if (browserPromise) {
     const browser = await browserPromise.catch(() => null);
     if (browser?.connected) return browser;
@@ -62,7 +62,7 @@ function scheduleBrowserClose() {
   }, BROWSER_IDLE_MS);
 }
 
-function escapeHtml(str) {
+export function escapeHtml(str) {
   return String(str).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
@@ -72,13 +72,13 @@ function isValidAvatarHash(hash) {
 
 // Mirrors renderAvatar() in game.js: same img-with-letter-fallback, just without jQuery/onerror JS wiring.
 // Prefers the member's per-server avatar over their global one, same as Discord's own clients do
-function avatarHtml(discordId, displayName, avatarHash, guildId, guildAvatarHash) {
+export function avatarHtml(discordId, displayName, avatarHash, guildId, guildAvatarHash, size = 128) {
   const letter = escapeHtml((displayName || '?').charAt(0).toUpperCase());
 
   const src = isValidAvatarHash(guildAvatarHash) && guildId
-    ? `https://cdn.discordapp.com/guilds/${escapeHtml(guildId)}/users/${escapeHtml(discordId)}/avatars/${escapeHtml(guildAvatarHash)}.png?size=128`
+    ? `https://cdn.discordapp.com/guilds/${escapeHtml(guildId)}/users/${escapeHtml(discordId)}/avatars/${escapeHtml(guildAvatarHash)}.png?size=${size}`
     : isValidAvatarHash(avatarHash)
-      ? `https://cdn.discordapp.com/avatars/${escapeHtml(discordId)}/${escapeHtml(avatarHash)}.png?size=128`
+      ? `https://cdn.discordapp.com/avatars/${escapeHtml(discordId)}/${escapeHtml(avatarHash)}.png?size=${size}`
       : null;
 
   if (!src) {
@@ -175,7 +175,7 @@ async function applyGridColumns(page, n) {
 
 // One render at a time: parallel pages fight over the single CPU and stall each other into navigation timeouts
 let renderQueue = Promise.resolve();
-function enqueueRender(job) {
+export function enqueueRender(job) {
   const guarded = async () => {
     clearTimeout(idleTimer);
     try {

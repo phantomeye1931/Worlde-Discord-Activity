@@ -44,6 +44,10 @@ The stylesheet and script are linked as `game.css?v=1.8` and `dist/game.js?v=1.5
 
 # Changelog
 
+## Release 1.2.0 - December 20th 2026
+### Changes
+- New `/api/stats-image` endpoint, which draws a player's stats and solve graph in the game's style for `/wordle stats`
+
 ## Release 1.1.5 - December 20th 2026
 ### Changes
 - The loading spinner is round again
