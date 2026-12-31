@@ -269,6 +269,13 @@ app.get('/api/stats-image', async (req, res) => {
 // In case the process restarted mid-day, pick up wherever today's save file left off
 await loadToday();
 
+// Broken JSON, an oversized body or an odd header is the sender's mistake: answer it, but don't log it as our error
+app.use((err, req, res, next) => {
+  const status = err.status ?? err.statusCode;
+  if (res.headersSent || !(status >= 400 && status < 500)) return next(err);
+  res.status(status).send({ error: 'Invalid request' });
+});
+
 const port = process.env.PORT || 3001;
 const httpServer = app.listen(port, () => console.log(`Listening on http://localhost:${port}`));
 
@@ -277,7 +284,8 @@ const botWss = initBotBridge();
 const gameWss = initGameBridge(resolveDiscordId, requestStreak, resolveGuildAvatar, reportPlayerMoved);
 
 httpServer.on('upgrade', (req, socket, head) => {
-  const { pathname } = new URL(req.url, `http://${req.headers.host}`);
+  // Not new URL(): that throws on addresses like '//', which would take the whole server down
+  const pathname = req.url.split('?')[0];
 
   if (pathname === '/ws/bot') {
     botWss.handleUpgrade(req, socket, head, (ws) => botWss.emit('connection', ws, req));

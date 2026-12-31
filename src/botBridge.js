@@ -75,6 +75,9 @@ export function initBotBridge() {
       if (!authed) ws.close(4001, 'unauthorized');
     }, 5000);
 
+    // Without a handler, one malformed frame takes the whole server down. ws closes the connection itself
+    ws.on('error', (err) => console.log(`Bot bridge connection dropped: ${err.code}`));
+
     ws.once('message', (raw) => {
       clearTimeout(authTimeout);
       try {

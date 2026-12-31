@@ -151,6 +151,9 @@ export function initGameBridge(resolveDiscordId, requestStreak, resolveGuildAvat
       }
     }, 5000);
 
+    // Without a handler, one malformed frame takes the whole server down. ws closes the connection itself
+    ws.on('error', (err) => console.log(`[gameBridge] connection dropped: ${err.code}`));
+
     ws.on('message', async (raw) => {
       let envelope;
       try {
@@ -159,9 +162,13 @@ export function initGameBridge(resolveDiscordId, requestStreak, resolveGuildAvat
         console.log('[gameBridge] received non-JSON message, ignoring');
         return;
       }
+      if (envelope === null || typeof envelope !== 'object') return;
 
       if (envelope.type === 'auth' && !discordId) {
-        const resolvedId = await resolveDiscordId(envelope.payload?.accessToken ?? '');
+        const resolvedId = await resolveDiscordId(envelope.payload?.accessToken ?? '').catch((err) => {
+          console.error('[gameBridge] could not ask Discord who this is', err);
+          return null;
+        });
         const requestedInstanceId = envelope.payload?.instanceId;
 
         if (!resolvedId) {
